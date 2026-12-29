@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+operations.jsonl
+smoke.jsonl
+screen-*.bmp
+mic-*.wav
