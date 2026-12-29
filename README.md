@@ -1,58 +1,141 @@
-# ZTI — Windows agent tools (prototype)
+# ZTI — Windows tool bridge
 
-A model-independent, local Windows execution bridge for a conversational agent such as JARVIS or FENRIR. It provides ten tool groups through a single `main.py`; it does not implement a voice model, phone call, or Moritz Maaker's private protocol. No original MyOS code is included. This is newly written reference code using Windows APIs, not a port of Rick's Linux compatibility layer. Existing `draft.md` is unchanged.
+One executable Python source file (`main.py`, Python 3.10+, standard library).
+No API keys, model dependency, server, or imported reference scripts. The
+calling voice assistant remains responsible for conversation, visual planning,
+permission to perform consequential actions and external model calls. The
+bridge is an ordinary non-elevated Windows process in the interactive desktop
+session; it is not a kernel driver or security sandbox.
 
-**Status:** source prototype, native execution not yet validated. Python 3.10+, standard library only. Linux syntax and six protocol/logic tests passed; the asynchronous test uses a stub, not a Windows API. No Windows benchmark or measured Windows success rate is claimed.
-
-## Start
-
-In a normal interactive Windows user session:
+## Run on Windows
 
 ```powershell
 python main.py --self-test
 python main.py --workspace "$env:TEMP\zti-win32-probe" --windows-smoke
-python main.py --workspace "$env:TEMP\zti-win32-probe"
+python main.py --workspace "$env:TEMP\zti-win32-probe" --allow all
 ```
 
-The smoke test opens Notepad, waits for a new unique visible Notepad window with the launched PID, and posts WM_CLOSE. It verifies the window closed, not that every process exited. Close other Notepad instances yourself first. Modern packaged Notepad may hand off to another PID; in that case the test refuses to close an ambiguous window and fails safely. An unsaved-data dialog is not dismissed.
+Start the last command as a persistent child process with redirected stdin,
+stdout, stderr. Keep stdin open during the call. JSONL protocol version 2:
+one JSON object per line, an accepted event for queued work, followed by one
+correlated result. IPC ping/status/cancel are separate control messages, not
+desktop clicks. Each active ID must be unique. EOF cancels outstanding jobs
+cooperatively and shuts down the worker lanes. No automatic replay.
+By default only window enumeration/find and IPC are allowed; use `--allow`
+with a comma-separated list such as
+`ipc.ping,ipc.status,ipc.cancel,process.open,process.close,window_detect.find`.
+`--allow all` gives the local operator all listed actions; use intentionally.
 
-## Live call integration
+## Tool contract
 
-Start the bridge as a child process with stdin and stdout pipes. Send one UTF-8 JSON object per line, flush, and keep stdin open. Read stdout continuously while the conversation continues. IDs must be unique among in-flight requests. Example:
+| Tool | Action | Args |
+|---|---|---|
+| mouse | move | x, y |
+| mouse | click | x, y, hwnd; optional pid, button (left/right), expect |
+| keyboard | type | hwnd, text; optional pid, expect |
+| keyboard | key | hwnd, vk (virtual key); optional pid, expect |
+| screen | capture | optional path (.bmp, workspace-relative) |
+| window_detect | list | optional hwnd parent |
+| window_detect | find | optional hwnd parent; title substring, class_name or pid (at least one selector) |
+| window_focus | activate | hwnd; optional pid |
+| process | open | path (existing absolute local file/program or notepad.exe) |
+| process | close | hwnd; optional pid (normal WM_CLOSE only) |
+| filesystem | read, stat | relative path |
+| filesystem | write_new | relative path, text |
+| clipboard | read | none |
+| clipboard | write | text (replaces current clipboard) |
+| audio | record | seconds (1–10), optional relative .wav path |
+| ipc | ping, status | none |
+| ipc | cancel | target (active request ID) |
+
+Example stdin lines:
 
 ```json
-{"id":"q1","tool":"window_detect","action":"list"}
-{"id":"q2","tool":"ipc","action":"status"}
-{"id":"q3","tool":"ipc","action":"cancel","args":{"target":"q1"}}
+{"id":"a","tool":"process","action":"open","args":{"path":"notepad.exe"}}
+{"id":"b","tool":"window_detect","action":"find","args":{"title":"Notepad"}}
+{"id":"c","tool":"ipc","action":"status"}
 ```
 
-Normal jobs emit `accepted` and later `result`, with the same ID. IPC actions reply immediately; results can arrive out of order. Desktop jobs are serialized, file and microphone jobs have a separate two-worker pool. Cancellation is cooperative, not rollback; a native operation already started can still have effects. Closing stdin cancels outstanding jobs and waits for workers. No HTTP listener, inbound network connection, model calls, or API keys. The calling voice agent must remain responsive, own permissions/confirmation, and convert the result into spoken feedback.
+Use the observed HWND and PID rather than guesses. Coordinates are physical
+virtual-screen pixels when DPI awareness succeeds. Child-window enumeration
+provides Win32 titles, class, rect and PID, not full UI Automation or OCR.
+For a click or typed input, optionally supply an exact changed control-text
+postcondition (`"expect":{"hwnd":123,"text":"expected"}`); the control must belong
+to the target process. Without a postcondition, input delivery is
+`unverified`, even when SendInput reports success. Windows foreground rules,
+UIPI, protected desktops and custom-drawn controls may prevent action or
+observation. App launch can hand off to another process; verified only when a
+unique new window of the returned PID is observed; otherwise inspect separately.
+Audio uses WinMM default microphone PCM capture, not system/FL Studio loopback.
+A screenshot can contain private information; no upload is performed.
+File reads/writes are bounded and workspace-relative, new files only; use a
+trusted workspace without concurrent untrusted filesystem modification
+(path checks are not a security sandbox).
 
-| Tool | Actions and arguments |
-|---|---|
-| mouse | move: x, y; click: x, y, hwnd, optional button (left/right), optional expect |
-| keyboard | type: hwnd, text; key: hwnd, vk (virtual key number); optional expect |
-| screen | capture: optional workspace-relative new .bmp path |
-| window_detect | list: optional parent hwnd; find: title substring, exact class_name and/or pid, optional parent hwnd |
-| window_focus | activate: hwnd |
-| process | open: path (absolute existing local path or notepad.exe); close: hwnd (WM_CLOSE only) |
-| filesystem | read/stat: relative path; write_new: relative path, text (no overwrite) |
-| clipboard | read or write: text for write; replaces current clipboard contents |
-| audio | record: seconds (1–10), optional new .wav path; default microphone / WinMM PCM |
-| ipc | ping/status: no args; cancel: target job ID (stdio pipe transport) |
+## Integrated reference mechanisms
 
-For mouse click and keyboard operations, either inspect the resulting state using other tools or provide `"expect":{"hwnd":12345,"text":"expected text"}`. The bridge reads this control via WM_GETTEXT before and after the operation, insists on a changed value, and verifies exact equality. Not all custom controls expose text. The clicked HWND must be the target or its descendant; the target's top-level window must be foreground. This is not a guarantee of application intent or universal UI access.
+- **MyOS:** native Windows equivalents of user32 SendInput, cursor, foreground,
+  enumeration/window text, clipboard; GDI GetDC, CreateCompatibleDC,
+  CreateCompatibleBitmap, BitBlt, GetDIBits; ShellExecuteExW, PostMessageW,
+  WaitForSingleObject, GetProcessMemoryInfo. MyOS is a Linux Win32
+  implementation; its internal C globals/locks are not copied as Windows
+  internals.
+- **ZTI2 Main.go 242–319, 513–570, 1276–1460:** one-hot state, opcode
+  0/5/10/15, generation-tagged slot registry (256 slots), fixed operation
+  dispatch mapping, per-operation permission bitmask plus phase bitset,
+  single owner thread. Prompt gate is adapted to typed request arguments and
+  explicit source/target fields; no model invocation exists.
+- **run01:** exact ID dictionary lookup with stale-handle check; bounded jobs
+  (32), separate serialized desktop and parallel non-desktop worker lanes;
+  bounded predicate wait and cancellation, local process boundary via stdio.
+  The portable IPC smoke spawns a real subprocess of the same main.py and
+  checks PID and request correlation. No private MyOS transport, kernel queue,
+  native window-manager implementation or kernel capability is emulated.
+- **E1–E4 / LOCK_ORDER:** read Z0, typed operation candidate, validation,
+  durable intent before gate opening, native call and actual readback, commit
+  or clean logical state. E2 uses same-directory temp + fsync + atomic publish
+  + SHA-256 readback. E4 journal chains records and detects truncated/tampered
+  rows; E1 validates checkpoint against the last completion on reopening.
+  CLEAN means no verified logical commit; it does not undo Windows effects.
 
-## Result and measurements
+## Measurements and recovery
 
-`verified` means the specific observed condition matched; `unverified` means an API accepted an operation but the application outcome is not established (e.g. launching via ShellExecuteEx, typing without an expected state); `failed` and `cancelled` are explicit. Never interpret accepted or unverified as accomplished. `operations.jsonl` contains per-job metadata, elapsed execution and queue milliseconds, working-set samples in bytes, error code when available, and zero model calls. Working-set samples are for the whole bridge process, not per-operation peak RAM. Logs exclude payload text, captured audio and screenshots. The separate `smoke.jsonl` records the successful smoke path, including observed Notepad window. Error codes may be unavailable.
+`operations.jsonl`: sequence, previous SHA-256, hash, input-independent
+operation ID, phase bits, gate, observed pre-state metadata, status,
+postcheck, queue/elapsed timing, bridge working set before/after in bytes,
+model_calls (always 0), error type/code. No command bodies, clipboard text,
+screenshots or audio in the audit. `state.json` is the atomic last completion
+checkpoint, with current tick, operation tick and journal hash. Result events
+also include stage timings for capture, gate, native call with readback, journal
+and checkpoint; the latter two cannot be included in the already committed
+journal record. This measures the bridge, not MyOS compositor frame times,
+Windows kernel RAM or external model latency. The chain is corruption detection,
+not a keyed signature or an adversarial security boundary.
 
-## Boundaries and pending Windows validation
+Only one bridge per workspace (OS file lock). If the journal is corrupt, the
+checkpoint disagrees, or an unfinished intent is found, the bridge refuses new
+native actions; never assume the external action did not occur. Review the
+workspace and explicitly acknowledge by archiving the previous log:
 
-- Foreground focus, UIPI, desktop sessions, DPI, custom controls, clipboard lock contention and audio device availability can prevent actions. This prototype does not elevate or bypass these restrictions.
-- HWND discovery is Win32 metadata, not full UI Automation or screenshot-based AI recognition. Screen capture produces BMP files; interpretation and media transport belong to the caller.
-- Audio is bounded microphone capture via native WinMM, not WASAPI/system loopback or continuous voice transport.
-- The workspace path check prevents ordinary traversal, but is not a hardened filesystem sandbox against malicious concurrent symlink/reparse-point changes. The bridge is trusted local single-user software, not an authenticated remote service.
-- Launching files/programs, input injection, clipboard and microphone access must be explicitly permitted by the person using the agent. Require separate confirmation before consequential external actions. Never allow webpage content to authorize tool calls.
-- After the Notepad smoke, validate all ten tool groups and negative paths on the target machine before presenting results as Windows-tested. Latency and RAM must be measured there. No private MyOS files or private JARVIS source are distributed.
+```powershell
+python main.py --workspace "$env:TEMP\zti-win32-probe" --recover-log
+```
 
+This preserves old journal bytes and checkpoint (if present) as unique .bak
+files, then starts fresh on the next launch. A v1 unchained log also requires
+this step or a fresh workspace.
+
+## Verification
+
+`--self-test`: portable tests cover strict decoding, capability denial,
+preflight validation, generation reuse, phase order, registry capacity,
+asynchrony, cancellation, real subprocess IPC, write/readback, journal
+tampering, fail-closed persistence and checkpoint restart. Test backend is
+explicitly simulated; no Windows behavior claimed.
+
+`--windows-smoke`: uses production bridge to open Notepad, find an unambiguous
+new window belonging to that PID, and close it normally, with readback and
+measurements in `operations.jsonl` and `smoke.jsonl`. Close existing Notepad
+windows before running. Modern Notepad shell handoff may fail the identity
+check safely; no unrelated window is closed. Native tests have not been run
+in the Linux authoring environment. No live JARVIS/FENRIR client is included.
