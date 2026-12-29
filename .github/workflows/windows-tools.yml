@@ -1,0 +1,41 @@
+name: Windows native tools
+on:
+  push:
+    paths:
+      - 'go-win/**'
+      - '.github/workflows/windows-tools.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and Go tests
+        working-directory: go-win
+        shell: pwsh
+        run: ./build.ps1
+      - name: Adapter tests
+        working-directory: go-win
+        run: python -m unittest -v test_adapter
+      - name: Native Windows noninteractive smoke
+        working-directory: go-win
+        run: python jarvis_adapter.py --smoke --workspace "${{ runner.temp }}/zti-proof"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: zti-windows-tools
+          path: |
+            go-win/bin/zti-*.exe
+            go-win/bin/build-manifest.json
+            ${{ runner.temp }}/zti-proof/native-smoke-*.json
+            ${{ runner.temp }}/zti-proof/go-audit/*.json
