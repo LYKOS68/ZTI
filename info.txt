@@ -1,0 +1,120 @@
+ZTI — INFORMATION UND ENTWICKLUNGSRICHTUNG
+Stand: 2026-12-29
+
+1. ZIEL
+
+ZTI soll eine native, überprüfbare Ausführungsschicht für interaktive
+KI-Desktop-Agenten bereitstellen. Ziel ist insbesondere ein Windows-Agent,
+der während einer aktiven Sprachsitzung den persönlichen Computer gemeinsam
+mit seinem Anwender bedient. FENRIR ist ein möglicher Client dieser Schicht.
+
+Kein Nachbau eines vollständigen JARVIS: ZTI soll die Verbindung zwischen
+einem KI-Modell, konkreten Computeroperationen und verifizierbaren Ergebnissen
+herstellen. Der Gesprächsclient bleibt von der nativen Ausführung getrennt.
+Bei Ende der autorisierten Gesprächssitzung muss die Desktopsteuerung enden;
+laufende Aktionen müssen kontrolliert beendet oder als unklar protokolliert
+werden. Konsequenzreiche Aktionen benötigen geeignete Schutzmaßnahmen.
+
+2. ENTWICKLUNGSPHILOSOPHIE
+
+Die bevorzugte Entwicklungsphilosophie orientiert sich an MyOS als technischer
+Referenz: native Produktionsmechanismen möglichst in C oder Go implementieren;
+Python primär als Werkzeug für Entwicklung, Automatisierung, Generierung und
+Verifikation verwenden. Python dient hier als Verbindungsschicht und nicht
+als Ersatz für die native Ausführungslogik.
+
+Dies ist eine projektspezifische Architekturentscheidung. Die Wirksamkeit
+einer Implementierung wird nicht aus der Programmiersprache oder Anzahl der
+Dateien abgeleitet, sondern aus messbaren Eigenschaften und Prüfergebnissen.
+
+Die sieben betrachteten Entwicklungsoperationen sind:
+- Quellcodekommentare erkennen und optional entfernen.
+- Schnittstellenspezifikationen in Quellcode generieren.
+- Conformance-Prüfungen ausführen, auswerten und protokollieren.
+- Ausführungszeit begrenzen und blockierte Prozesse kontrolliert beenden.
+- Den erforderlichen Prüfumfang aus Änderungen ableiten.
+- Die Ergebnisprüfung der Testausführung selbst testen.
+- Abhängigkeiten und fehlende Prüfziele identifizieren.
+
+Diese Operationsklassen sind auf verschiedene Programmiersprachen übertragbar;
+sprachspezifische Parser, Generatoren und Build-Schnittstellen sind anzupassen.
+
+3. VOLLSTÄNDIGE FUNKTION STATT ISOLIERTER OPERATION
+
+Ein Toolaufruf allein ist keine vollständig verifizierte Funktion.
+
+Trigger -> Zustand erfassen -> Eingabe transformieren -> Voraussetzungen und
+Berechtigungen validieren -> Gate -> native Aktion -> Ergebniszustand prüfen
+-> Ergebnis integrieren und protokollieren -> Rückmeldung.
+
+Ein Trigger kann beispielsweise ein CLI-Befehl, eine Benutzeraktion oder ein
+Ereignis aus einer aktiven Gesprächssitzung sein. Die nachfolgenden Schritte
+sollen automatisch über definierte Ein-/Ausgaben und Zustandsübergänge
+verkettet werden. Kein manueller Einzelbefehl für jeden Zwischenschritt.
+
+ZTIS 3+1: Zustand, Transformation, Information, Syncpunkt.
+ABCD: identifizieren, generieren, validieren, integrieren.
+Die wiederkehrende Struktur wird auf unterschiedliche Operationsklassen
+angewendet; konkrete Invarianten und Schnittstellen bleiben explizit.
+
+4. TECHNISCHE REFERENZEN UND IST-STAND
+
+ZTI2/main/Main.go:
+https://github.com/LYKOS68/ZTI2/blob/main/Main.go
+Positionsadressierung und Opcodes, One-Hot-Zustände, Fehlerbitmasken,
+deterministische Gates, Owner-Goroutine, generationsgebundene Handles,
+Capability-Bitsets, atomare Speicherung mit Hash-Rückprüfung, begrenzter
+Modellkontext, Modellfreigabe und Abhängigkeitsplanung.
+
+ZTI/main/main.py:
+https://github.com/LYKOS68/ZTI/blob/main/main.py
+Bestehender Python-Prototyp einer nativen Windows-Toolbridge:
+Maus, Tastatur, Bildschirm, Fenstererkennung, Fensterfokus, Prozessverwaltung,
+Dateizugriff, Zwischenablage, Audioerfassung und IPC. JSONL-Aufträge und
+korrelierte Ergebnisse, Zustandsprüfung, Latenz-/RAM-Messung, Fehlerbehandlung.
+
+MyOS ist eine Linux-Win32-Kompatibilitätsimplementierung und eine technische
+Referenz, keine native Windows-Kernelimplementierung. Nicht öffentliche
+Referenzdateien werden nur mit Zustimmung ihres Rechteinhabers weitergegeben.
+
+Die native Windows-Abnahme und die Live-Anbindung an einen Sprachclient
+sind noch nachzuweisen. Eine erfolgreiche Simulation ersetzt keinen
+Windows-Smoke-Test. Es werden keine Leistungswerte behauptet, die nicht
+gemessen wurden.
+
+5. GEPLANTE SPRACHUNABHÄNGIGE IMPLEMENTIERUNG
+
+main.py (bestehende Referenz/MVP), Main.go und main.c mit möglichst
+identischem öffentlichen JSONL-Protokoll, Operationsumfang und
+Prüfbedingungen. Die Go- und C-Implementierungen sind hier Zielartefakte,
+keine Behauptung ihres bereits vollständigen Vorliegens.
+
+Vergleich auf identischer Windows-Hardware: Startzeit, Arbeitsspeicher,
+Operationslatenz, Durchsatz, Modellaufrufe, Fehlerreaktionen, korrekte
+Ergebniszustände. Die Ergebnisse sollen die Sprachwahl begründen.
+Externe Modell- und Netzwerklatenz getrennt von nativer Ausführung messen.
+
+6. ANWENDUNG UND PERSPEKTIVE
+
+Ein universell einsetzbarer Desktop-Agent kann unter Anwenderaufsicht
+vorhandene Programme bedienen, etwa eine DAW zum Mixer-Routing, einen
+Browser zur Medienproduktion oder einen Editor samt Terminal zur
+Softwareentwicklung. Fachwissen und Desktopsteuerung sind dabei getrennte
+Fähigkeiten. Eine funktionierende Eingabeoperation garantiert weder die
+fachliche Qualität eines Mixes noch eines anderen Arbeitsergebnisses.
+
+Zielgruppe sind auch Privatpersonen und kleine Selbstständige mit wenig
+Budget, begrenzter Hardware und ohne eigenes Team. Ein standardisierter
+Desktop-Agent könnte den Zugang zu produktiver KI erleichtern. Die
+Wirtschaftlichkeit und tatsächliche Skalierbarkeit sind zu validieren.
+
+JARVIS von Moritz Maaker / CEO-GPT dient als Inspiration für die
+interaktive Sprachbedienung. Die native ZTI-Ausführungsschicht ist ein
+eigenständiger Lösungsansatz. Großunternehmen besitzen zusätzlich
+institutionelle Integrationshürden: Betriebskontinuität, Verantwortlichkeit,
+Datenschutz, bestehende IT-Infrastruktur und organisatorische Freigaben.
+Technische Machbarkeit bedeutet nicht automatisch Akzeptanz.
+
+Die Perspektive für einen fachlichen Austausch ist eine nachvollziehbare,
+nachweislich funktionierende Implementierung, keine Abwertung anderer
+Entwickler, kein Verkaufsversprechen und kein Nachweis unbelegter Überlegenheit.
